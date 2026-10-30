@@ -733,9 +733,11 @@ Add subjective-test timings for this exam (optional — only when there's a subj
 // anyone who opens "view source" on the page can read them. It is NOT
 // real security. To add/change/remove a user, edit the list below and
 // re-save this file.
+// Login is currently switched OFF (LOGIN_REQUIRED = false) and the user
+// list is empty. To turn it back on: set LOGIN_REQUIRED to true and add
+// users as {username:'...', password:'...'} entries below.
+const LOGIN_REQUIRED = false;
 const VALID_USERS = [
-{username:'Aman Goyal', password:'Ananya@123'},
-{username:'Naresh', password:'Naresh@123'}
 ];
 const SESSION_KEY = 'examSeatingPlanSession';
 const SESSION_TIMEOUT_MS = 10 * 60 * 1000; // auto-logout after 10 min of inactivity
@@ -802,6 +804,7 @@ lastActivityTime = Date.now();
 }
 ['mousemove', 'keydown', 'click', 'scroll', 'touchstart'].forEach(evt => document.addEventListener(evt, markActivity, {passive:true}));
 setInterval(() => {
+if (!LOGIN_REQUIRED) return;
 if (appContent.style.display === 'none') return;
 if (Date.now() - lastActivityTime >= SESSION_TIMEOUT_MS){
 clearSession();
@@ -812,6 +815,10 @@ saveSession(lastActivityTime);
 }, 15000);
 const logoutBtn = document.getElementById('logoutBtn');
 if (logoutBtn) logoutBtn.addEventListener('click', () => { clearSession(); showLogin(); });
+if (!LOGIN_REQUIRED){
+showApp();
+if (logoutBtn) logoutBtn.style.display = 'none';
+}
 let students = []; // {name, roll, cls, batch, father} — the EFFECTIVE (selected-classes) list used everywhere downstream
 let allStudentsRaw = []; // full parsed upload, before class/batch selection filtering
 let uploadedFileEntries = []; // [{fileName, students}] — one entry per currently-loaded file, so a single wrongly-picked file can be removed without re-uploading everything
