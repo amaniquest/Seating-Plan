@@ -606,6 +606,10 @@ Pin a class/batch to specific hall(s) (optional — only when a hall needs to be
 <input type="checkbox" id="singleBatchMode" style="width:16px;height:16px;margin:2px 0 0;flex-shrink:0;">
 <span>Single-batch mode — seat only 4 rows per hall (optional — for when just one batch is giving the paper). Uses 2/3 of each hall's seats, e.g. a 48-seat hall takes 32 students.</span>
 </label>
+<label style="display:flex;align-items:flex-start;gap:8px;text-transform:none;font-size:13.5px;color:var(--ink);letter-spacing:0;margin-bottom:14px;cursor:pointer;">
+<input type="checkbox" id="singleClassRowsMode" style="width:16px;height:16px;margin:2px 0 0;flex-shrink:0;">
+<span>Leftover single-class halls use only 4 rows (optional — when a big batch is left over after the small batches are paired, each hall holding only that batch seats 2/3 of its capacity, e.g. 48 → 32). Needs more halls ticked — extra students go to Pending Students.</span>
+</label>
 <div id="roomRows"></div>
 <div class="row-actions">
 <button class="ghost" id="addRoomBtn" type="button">+ Add hall</button>
@@ -2234,7 +2238,12 @@ if (takeA > 0) batchesUsed.push(classA.name);
 if (takeB > 0) batchesUsed.push(classB.name);
 } else if (active.length === 1){
 const classA = active[0];
-const take = Math.min(capacity, classA.students.length);
+// Optional "single-class halls use 4 rows" mode: a hall that ends up with
+// only ONE class (the leftover of a big batch once the small ones are
+// used up) seats just 4 of its 6 rows, e.g. 32 of 48.
+const limitRows = !!(document.getElementById('singleClassRowsMode') || {}).checked;
+const rowCap = limitRows ? Math.floor(capacity * 4 / 6) : capacity;
+const take = Math.min(rowCap, classA.students.length);
 balancedTake(classA.students, take).forEach((st, i) => seatEntries.push({student: st, seatInRow: i + 1}));
 if (take > 0) batchesUsed.push(classA.name);
 }
