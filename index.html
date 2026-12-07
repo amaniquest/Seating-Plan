@@ -1794,6 +1794,20 @@ if (!isExcludedBatch(s.batch)) return true;
 excludedCounts[s.batch] = (excludedCounts[s.batch]||0) + 1;
 return false;
 });
+// Duplicate protection: the same file (or the same student) can easily
+// get uploaded twice by mistake. Admission No. is unique per student, so
+// only the first row for each admission number is kept — repeats are
+// dropped here, before they reach the class list or any seating. Rows
+// with no admission number can't be matched, so they're always kept.
+let duplicatesRemoved = 0;
+const seenRolls = new Set();
+allStudentsRaw = allStudentsRaw.filter(s => {
+const key = String(s.roll || '').trim().toLowerCase();
+if (!key) return true;
+if (seenRolls.has(key)){ duplicatesRemoved++; return false; }
+seenRolls.add(key);
+return true;
+});
 // Group by Class; within each class, keep a breakdown of its batches
 // (e.g. Plus Two -> NMPI, Delta, Beta, Gamma) purely for display —
 // allocation always mixes every batch inside a class together.
@@ -1829,6 +1843,7 @@ if (excludedTotal){
 const excludedSummary = Object.keys(excludedCounts).map(b => `${b}: ${excludedCounts[b]}`).join(', ');
 msg += ` ${excludedTotal} student(s) from a different branch were excluded automatically (${excludedSummary}).`;
 }
+if (duplicatesRemoved) msg += ` ${duplicatesRemoved} duplicate student(s) (same Admission No. appearing more than once) were removed automatically.`;
 uploadStatus.innerHTML = `${msg}<div style="color:var(--slate);font-size:11.5px;margin-top:4px;">Per file: ${perFile}</div>`;
 recomputeSelectedStudents();
 }
