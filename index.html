@@ -2401,17 +2401,18 @@ return `<span class="badge">${b}: ${clsTotal ? clsTotal.count : 0}</span>`;
 <div class="batch-breakdown">${r.batchBreakdown.map(b => `<span class="mini-badge">${b.name}: ${b.count}</span>`).join('')}</div>
 ${r.overflowed && r.pinned ? `<div class="overflow-note">Note: this hall is pinned — the pinned batch(es) were kept together here in full (${r.used}/${r.room.capacity}), even though that goes past this hall's capacity.</div>` : ''}
 ${r.overflowed && !r.pinned && !r.manuallyAdjusted ? `<div class="overflow-note">Note: this hall has ${r.batches.length} classes — the last few leftover students needed a spot and every other hall was full.</div>` : ''}
-${pendingMoved.length ? `<div class="overflow-note no-print">Manually moved in from pending: ${pendingMoved.map(e => {
+${pendingMoved.length ? `<div class="overflow-note no-print">Manually placed here: ${pendingMoved.map(e => {
 const seatIdx = r.seatEntries.indexOf(e);
 return `<span style="display:inline-flex;align-items:center;gap:5px;margin:2px 8px 2px 0;">${e.student.name}<button type="button" class="removeManualBtn" data-hall="${r.room.name.replace(/"/g,'&quot;')}" data-seat-idx="${seatIdx}" style="background:none;border:1px solid var(--red);color:var(--red);border-radius:10px;width:16px;height:16px;line-height:1;font-size:11px;cursor:pointer;padding:0;">&times;</button></span>`;
 }).join('')}</div>` : ''}
 ${hallMovedList.length ? `<div class="overflow-note no-print">Moved in from other hall(s): ${hallMovedList.map(g => `<span style="display:inline-flex;align-items:center;gap:5px;margin:2px 8px 2px 0;">${g.count} × ${g.className} (from ${g.fromHall})<button type="button" class="undoGroupMoveBtn" data-to="${r.room.name.replace(/"/g,'&quot;')}" data-from="${g.fromHall.replace(/"/g,'&quot;')}" data-class="${g.className.replace(/"/g,'&quot;')}" style="background:none;border:1px solid var(--red);color:var(--red);border-radius:10px;padding:0 7px;line-height:1.7;font-size:11px;cursor:pointer;">Undo</button></span>`).join('')}</div>` : ''}
 <table class="data">
-<thead><tr><th>Seat</th><th>Name</th><th>Admission No.</th><th>Class</th><th>Batch</th><th>Father's Name</th></tr></thead>
+<thead><tr><th>Seat</th><th>Name</th><th>Admission No.</th><th>Class</th><th>Batch</th><th>Father's Name</th><th class="no-print">Move to</th></tr></thead>
 <tbody>
-${r.seatEntries.map(e => `<tr>
+${r.seatEntries.map((e, seatIdx) => `<tr>
 <td>${e.seatInRow === null ? '-' : e.seatInRow}</td>
 <td>${e.student.name}</td><td>${e.student.roll}</td><td>${e.student.cls}</td><td>${e.student.batch}</td><td>${e.student.father}</td>
+<td class="no-print">${entryMoveControl(r, e, seatIdx, roomResults)}</td>
 </tr>`).join('')}
 </tbody>
 </table>
@@ -2489,6 +2490,12 @@ if (!hallName) return;
 manuallyAssignLeftoverStudent(idx, hallName);
 });
 });
+results.querySelectorAll('.entryMoveSelect').forEach(sel => {
+sel.addEventListener('change', () => {
+if (!sel.value) return;
+moveEntryToHall(sel.dataset.hall, parseInt(sel.dataset.seatIdx, 10), sel.value);
+});
+});
 results.querySelectorAll('.removeManualBtn').forEach(btn => {
 btn.addEventListener('click', () => {
 const hallName = btn.dataset.hall;
@@ -2496,6 +2503,57 @@ const seatIdx = parseInt(btn.dataset.seatIdx, 10);
 removeManualStudentFromHall(hallName, seatIdx);
 });
 });
+}
+// Per-student "Move to" dropdown shown in a hall's table for students who
+// can be shifted by hand: anyone sitting as an extra (no seat number —
+// leftovers, mop-up, manual placements) or part of a thin group (5 or
+// fewer of their class in this hall). Destinations are ONLY other halls
+// that already seat that student's class (capacity ignored on purpose,
+// same as the rest of the manual tools); pinned halls are never a
+// source or destination.
+function entryMoveControl(room, entry, seatIdx, roomResults){
+if (room.pinned) return '';
+const cls = entry.student.groupKey;
+const own = room.classBreakdown.find(c => c.name === cls);
+const ownCount = own ? own.count : 0;
+if (!(entry.seatInRow === null || ownCount <= 5)) return '';
+const dests = roomResults.filter(r2 => r2 !== room && !r2.pinned && r2.classBreakdown.some(c => c.name === cls));
+if (!dests.length) return '<span style="color:var(--slate);font-size:11.5px;">No other hall has this class</span>';
+const hallAttr = room.room.name.replace(/"/g,'&quot;');
+const opts = dests.map(r2 => {
+const c2 = r2.classBreakdown.find(c => c.name === cls);
+const spare = r2.room.capacity - r2.used;
+return `<option value="${r2.room.name.replace(/"/g,'&quot;')}">${r2.room.name} (has ${c2.count}, ${spare > 0 ? `spare ${spare}` : 'FULL'})</option>`;
+}).join('');
+return `<select class="entryMoveSelect" data-hall="${hallAttr}" data-seat-idx="${seatIdx}"><option value="">— Move to —</option>${opts}</select>`;
+}
+// Moves ONE student from a hall to another hall that already seats their
+// class. The student keeps a note of the hall they originally came from
+// (movedFromHall), so the existing "Moved in from other hall(s)" Undo
+// sends them back there; moving them back to that hall clears the note.
+function moveEntryToHall(fromHallName, seatIdx, toHallName){
+if (!lastResults) return;
+const fromRoom = lastResults.roomResults.find(r => r.room.name === fromHallName);
+const toRoom = lastResults.roomResults.find(r => r.room.name === toHallName);
+if (!fromRoom || !toRoom || fromRoom === toRoom || fromRoom.pinned || toRoom.pinned) return;
+const entry = fromRoom.seatEntries[seatIdx];
+if (!entry) return;
+if (!toRoom.classBreakdown.some(c => c.name === entry.student.groupKey)) return;
+fromRoom.seatEntries.splice(seatIdx, 1);
+entry.seatInRow = null;
+if (entry.manual && entry.movedFromHall === toHallName){
+delete entry.manual;
+delete entry.movedFromHall;
+} else {
+entry.manual = true;
+if (!entry.movedFromHall) entry.movedFromHall = fromHallName;
+}
+toRoom.seatEntries.push(entry);
+recomputeRoomAggregates(fromRoom);
+recomputeRoomAggregates(toRoom);
+fromRoom.manuallyAdjusted = true;
+toRoom.manuallyAdjusted = true;
+renderResults(lastResults);
 }
 // Adds one student into a hall's results outside the normal allocation
 // passes — used for manually placing a "pending" (leftover) student.
